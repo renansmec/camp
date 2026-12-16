@@ -1,0 +1,5 @@
+{
+  "name": "novo sistema de campeonatos",
+  "description": "Uma plataforma completa para gerenciar e visualizar estatísticas de jogadores em partidas X5, com suporte a múltiplas temporadas, rankings dinâmicos e análises geradas por IA.",
+  "requestFramePermissions": []
+}
