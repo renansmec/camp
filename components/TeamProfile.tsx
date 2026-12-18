@@ -66,6 +66,13 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
   const [coachInput, setCoachInput] = useState('');
   const [coachSuccessFeedback, setCoachSuccessFeedback] = useState(false);
 
+  const [currentIglPlayerId, setCurrentIglPlayerId] = useState<string | undefined>(() => {
+    return primaryTeam?.iglPlayerId !== undefined ? primaryTeam.iglPlayerId : initialMeta.iglPlayerId;
+  });
+  const [isEditingIgl, setIsEditingIgl] = useState(false);
+  const [iglInput, setIglInput] = useState('');
+  const [iglSuccessFeedback, setIglSuccessFeedback] = useState(false);
+
   const [customTrophies, setCustomTrophies] = useState<CustomTrophy[]>(() => {
     return primaryTeam?.customTrophies || initialMeta.customTrophies || [];
   });
@@ -84,6 +91,12 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
         setCurrentCoach(primaryTeam.coach);
       } else if (itemMeta.coach) {
         setCurrentCoach(itemMeta.coach);
+      }
+
+      if (primaryTeam.iglPlayerId !== undefined) {
+        setCurrentIglPlayerId(primaryTeam.iglPlayerId);
+      } else if (itemMeta.iglPlayerId !== undefined) {
+        setCurrentIglPlayerId(itemMeta.iglPlayerId);
       }
 
       if (primaryTeam.customTrophies && primaryTeam.customTrophies.length > 0) {
@@ -117,7 +130,34 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
           onUpdateTeam(mt.id, { coach: val });
         });
       }
-      saveTeamMeta(primaryTeam.id, primaryTeam.tag, val, customTrophies);
+      saveTeamMeta(primaryTeam.id, primaryTeam.tag, val, customTrophies, currentIglPlayerId);
+    }
+  };
+
+  const handleStartEditIgl = (activeId: string) => {
+    if (!effectiveIsAdmin) return;
+    setIglInput(activeId || '');
+    setIsEditingIgl(true);
+  };
+
+  const handleSaveIgl = () => {
+    if (!effectiveIsAdmin) {
+      setIsEditingIgl(false);
+      return;
+    }
+    const val = iglInput; // '' significa "Não definido"
+    setCurrentIglPlayerId(val);
+    setIsEditingIgl(false);
+    setIglSuccessFeedback(true);
+    setTimeout(() => setIglSuccessFeedback(false), 3000);
+
+    if (primaryTeam) {
+      if (onUpdateTeam) {
+        matchingTeams.forEach(mt => {
+          onUpdateTeam(mt.id, { iglPlayerId: val });
+        });
+      }
+      saveTeamMeta(primaryTeam.id, primaryTeam.tag, currentCoach, customTrophies, val);
     }
   };
 
@@ -207,6 +247,20 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
 
     return list.slice(0, 5);
   }, [matchingTeams, players]);
+
+  // IGL (Capitão) efetivo da equipe
+  const activeIglPlayerId = useMemo(() => {
+    if (currentIglPlayerId === '') return '';
+    if (currentIglPlayerId && currentRoster.some(p => p.id === currentIglPlayerId)) {
+      return currentIglPlayerId;
+    }
+    return currentRoster[0]?.id || '';
+  }, [currentIglPlayerId, currentRoster]);
+
+  const activeIglPlayer = useMemo(() => {
+    if (!activeIglPlayerId) return null;
+    return currentRoster.find(p => p.id === activeIglPlayerId) || null;
+  }, [currentRoster, activeIglPlayerId]);
 
   // Histórico de transferências deste time (chegadas e saídas)
   const teamTransfers = useMemo(() => {
@@ -681,9 +735,8 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
               Nenhum jogador escalado para esta equipe no momento.
             </div>
           ) : (
-            currentRoster.map((player, idx) => {
-              const isCaptain = idx === 0;
-              const isStar = idx === 3;
+            currentRoster.map((player) => {
+              const isCaptain = Boolean(activeIglPlayerId && player.id === activeIglPlayerId);
 
               return (
                 <div
@@ -693,15 +746,10 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
                 >
                   {/* Bust Container */}
                   <div className="w-full aspect-[4/5] sm:aspect-[3/4] relative flex items-end justify-center overflow-hidden">
-                    {/* Corner badge for Captain / Star */}
+                    {/* Corner badge for IGL / Captain */}
                     {isCaptain && (
-                      <div className="absolute top-1.5 left-1.5 z-10 w-5 h-5 rounded-full bg-blue-600/90 text-white flex items-center justify-center text-[10px] shadow-md" title="Capitão / In-Game Leader">
+                      <div className="absolute top-1.5 left-1.5 z-10 w-5 h-5 rounded-full bg-blue-600/90 text-white flex items-center justify-center text-[10px] shadow-md" title="IGL / Capitão">
                         👑
-                      </div>
-                    )}
-                    {isStar && (
-                      <div className="absolute top-1.5 right-1.5 z-10 w-5 h-5 rounded-full bg-emerald-600/90 text-white flex items-center justify-center text-[10px] shadow-md" title="Destaque / Estrela">
-                        ★
                       </div>
                     )}
 
@@ -755,9 +803,9 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
 
         </div>
 
-        {/* Detailed Metadata Grid (World ranking & Coach) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-4 text-xs font-mono border-b border-slate-800/80">
-          <div className="flex items-center justify-between py-1.5 border-b md:border-b-0 border-slate-800/40">
+        {/* Detailed Metadata Grid (World ranking, IGL & Coach) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 py-4 text-xs font-mono border-b border-slate-800/80">
+          <div className="flex items-center justify-between py-1.5 border-b md:border-b-0 border-slate-800/40 md:pr-4 md:border-r md:border-slate-800/60">
             <span className="text-slate-400 flex items-center gap-1.5">
               <span>☑️</span> World ranking
             </span>
@@ -775,6 +823,77 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
             </span>
           </div>
 
+          <div className="flex items-center justify-between py-1.5 border-b md:border-b-0 border-slate-800/40 md:pr-4 md:border-r md:border-slate-800/60 relative">
+            <span className="text-slate-400 flex items-center gap-1.5">
+              <span>👑</span> IGL
+            </span>
+
+            {effectiveIsAdmin && isEditingIgl ? (
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={iglInput}
+                  onChange={(e) => setIglInput(e.target.value)}
+                  className="bg-slate-950 border border-purple-500 rounded-lg px-2 py-1 text-xs text-white outline-none font-bold max-w-[130px]"
+                  autoFocus
+                >
+                  <option value="">Não definido</option>
+                  {currentRoster.map(p => (
+                    <option key={p.id} value={p.id}>{p.nick}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleSaveIgl}
+                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-[11px] font-bold shadow-sm transition-all"
+                >
+                  Salvar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingIgl(false)}
+                  className="px-2 py-1 bg-slate-800 text-slate-400 hover:text-white rounded-lg text-[11px] transition-all"
+                >
+                  ✕
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                {iglSuccessFeedback && (
+                  <span className="text-[10px] text-emerald-400 font-bold animate-pulse">✓ Salvo!</span>
+                )}
+                {activeIglPlayer ? (
+                  <button
+                    type="button"
+                    onClick={() => onSelectPlayer(activeIglPlayer.id)}
+                    className="font-bold text-slate-200 hover:text-purple-300 transition-colors flex items-center gap-1.5"
+                    title={`Ver perfil de ${activeIglPlayer.nick}`}
+                  >
+                    <img
+                      src={getPlayerAvatar(activeIglPlayer.avatarUrl)}
+                      alt={activeIglPlayer.nick}
+                      className="w-4 h-4 rounded-full object-cover border border-slate-700"
+                    />
+                    <span>{activeIglPlayer.nick}</span>
+                  </button>
+                ) : (
+                  <span className="text-slate-500 italic">Não definido</span>
+                )}
+                {effectiveIsAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => handleStartEditIgl(activeIglPlayerId)}
+                    className="p-1 rounded-lg bg-slate-800/80 hover:bg-purple-900/40 hover:text-purple-300 text-slate-400 border border-slate-700/60 transition-colors ml-1"
+                    title="Alterar IGL do time (Admin)"
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"></path>
+                    </svg>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="flex items-center justify-between py-1.5 relative">
             <span className="text-slate-400 flex items-center gap-1.5">
               <span>🧢</span> Coach
@@ -787,7 +906,7 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
                   value={coachInput}
                   onChange={(e) => setCoachInput(e.target.value)}
                   placeholder="Nome do Coach"
-                  className="bg-slate-950 border border-purple-500 rounded-lg px-2.5 py-1 text-xs text-white outline-none font-bold"
+                  className="bg-slate-950 border border-purple-500 rounded-lg px-2.5 py-1 text-xs text-white outline-none font-bold max-w-[130px]"
                   autoFocus
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') handleSaveCoach();
@@ -1177,6 +1296,7 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
                 totalMatches += s.matches;
               });
               const kd = totalDeaths === 0 ? totalKills : Number((totalKills / totalDeaths).toFixed(2));
+              const isCaptain = Boolean(activeIglPlayerId && player.id === activeIglPlayerId);
 
               return (
                 <div
@@ -1184,8 +1304,15 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
                   onClick={() => onSelectPlayer(player.id)}
                   className="bg-[#1b222d] border border-slate-800 hover:border-purple-500/70 rounded-xl overflow-hidden cursor-pointer transition-all p-3 text-center group"
                 >
-                  <div className="w-16 h-16 mx-auto rounded-full overflow-hidden bg-slate-800 border-2 border-slate-700 mb-2 group-hover:border-purple-400 transition-colors">
-                    <img src={getPlayerAvatar(player.avatarUrl)} alt={player.nick} className="w-full h-full object-cover" />
+                  <div className="relative w-16 h-16 mx-auto mb-2">
+                    <div className="w-16 h-16 rounded-full overflow-hidden bg-slate-800 border-2 border-slate-700 group-hover:border-purple-400 transition-colors">
+                      <img src={getPlayerAvatar(player.avatarUrl)} alt={player.nick} className="w-full h-full object-cover" />
+                    </div>
+                    {isCaptain && (
+                      <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-blue-600 text-white text-[10px] flex items-center justify-center shadow-md font-bold" title="IGL / Capitão">
+                        👑
+                      </span>
+                    )}
                   </div>
 
                   <h4 className="font-gaming font-bold text-sm text-white group-hover:text-purple-300 transition-colors">
@@ -1752,7 +1879,7 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 p-4">
-                {currentRoster.map((player, idx) => {
+                {currentRoster.map((player) => {
                   const pStatsList = stats.filter(s => s.playerId === player.id);
                   let totalKills = 0;
                   let totalDeaths = 0;
@@ -1763,7 +1890,7 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
                     totalMatches += s.matches;
                   });
                   const kd = totalDeaths === 0 ? totalKills : Number((totalKills / totalDeaths).toFixed(2));
-                  const isCaptain = idx === 0;
+                  const isCaptain = Boolean(activeIglPlayerId && player.id === activeIglPlayerId);
 
                   return (
                     <div
@@ -1778,7 +1905,7 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
                           className="w-full h-full object-cover"
                         />
                         {isCaptain && (
-                          <span className="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-blue-600 text-white text-[10px] flex items-center justify-center shadow-md font-bold" title="Capitão">
+                          <span className="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-blue-600 text-white text-[10px] flex items-center justify-center shadow-md font-bold" title="IGL / Capitão">
                             👑
                           </span>
                         )}

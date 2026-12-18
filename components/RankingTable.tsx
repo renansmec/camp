@@ -150,7 +150,7 @@ const RankingTable: React.FC<RankingTableProps> = ({ data, onPlayerClick, season
           {sortedData.length === 0 ? (
             <tr>
               <td colSpan={9} className="px-6 py-10 text-center text-slate-500 italic">
-                Nenhum jogador cadastrado no sistema.
+                Nenhum jogador vinculado a times neste campeonato.
               </td>
             </tr>
           ) : (

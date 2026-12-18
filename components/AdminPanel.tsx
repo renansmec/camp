@@ -1875,27 +1875,53 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           <p className="text-xs text-slate-600 italic py-2">Nenhum jogador escalado para este time.</p>
                         ) : (
                           <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                            {roster.map(p => (
-                              <div
-                                key={p.id}
-                                className="flex items-center justify-between p-2 rounded-xl bg-slate-950/70 border border-slate-800 text-xs"
-                              >
-                                <div className="flex items-center gap-2">
-                                  <div className="w-6 h-6 rounded-full overflow-hidden bg-slate-800 flex-shrink-0">
-                                    <img src={getPlayerAvatar(p.avatarUrl)} alt={p.nick} className="w-full h-full object-cover" />
-                                  </div>
-                                  <span className="font-bold text-slate-200">{p.nick}</span>
-                                </div>
+                            {roster.map((p, pIdx) => {
+                              const effectiveIglId = team.iglPlayerId !== undefined ? team.iglPlayerId : (roster[0]?.id || '');
+                              const isIgl = Boolean(effectiveIglId && effectiveIglId === p.id);
 
-                                <button
-                                  type="button"
-                                  onClick={() => onRemovePlayerFromTeam(team.id, p.id)}
-                                  className="text-rose-400 hover:text-rose-300 text-[10px] px-2 py-0.5 rounded bg-rose-500/10 hover:bg-rose-500/20 font-bold"
+                              return (
+                                <div
+                                  key={p.id}
+                                  className="flex items-center justify-between p-2 rounded-xl bg-slate-950/70 border border-slate-800 text-xs"
                                 >
-                                  Remover
-                                </button>
-                              </div>
-                            ))}
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <div className="w-6 h-6 rounded-full overflow-hidden bg-slate-800 flex-shrink-0">
+                                      <img src={getPlayerAvatar(p.avatarUrl)} alt={p.nick} className="w-full h-full object-cover" />
+                                    </div>
+                                    <span className="font-bold text-slate-200 truncate">{p.nick}</span>
+                                    {isIgl && (
+                                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 flex-shrink-0">
+                                        👑 IGL
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                                    {onEditTeam && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onEditTeam(team.id, { iglPlayerId: isIgl ? '' : p.id })}
+                                        className={`text-[10px] px-2 py-0.5 rounded font-bold transition-colors ${
+                                          isIgl
+                                            ? 'bg-blue-600/30 text-blue-300 border border-blue-500/40 hover:bg-blue-600/40'
+                                            : 'bg-slate-800 text-slate-400 hover:text-blue-300 hover:bg-blue-500/10'
+                                        }`}
+                                        title={isIgl ? 'Remover cargo de IGL' : 'Definir como IGL (Capitão)'}
+                                      >
+                                        {isIgl ? 'IGL ✓' : 'Definir IGL'}
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => onRemovePlayerFromTeam(team.id, p.id)}
+                                      className="text-rose-400 hover:text-rose-300 text-[10px] px-2 py-0.5 rounded bg-rose-500/10 hover:bg-rose-500/20 font-bold"
+                                    >
+                                      Remover
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </div>

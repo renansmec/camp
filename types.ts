@@ -59,6 +59,7 @@ export interface ChampionshipTeam {
   playerIds: string[]; // IDs de jogadores já cadastrados no sistema
   isGlobal?: boolean;
   coach?: string;
+  iglPlayerId?: string;
   customTrophies?: CustomTrophy[];
 }
 
