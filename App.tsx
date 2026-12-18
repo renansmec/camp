@@ -129,13 +129,20 @@ const App: React.FC = () => {
     setIsLoading(false);
   };
 
-  // Ranking geral calculado para o campeonato selecionado (inclui todos os jogadores cadastrados)
+  // Ranking geral calculado para o campeonato selecionado (somente jogadores em times do campeonato)
   const currentRanking: FullRankingEntry[] = useMemo(() => {
-    const seasonStats = selectedChampionshipId
-      ? stats.filter(s => s.seasonId === selectedChampionshipId)
-      : [];
+    if (!selectedChampionshipId) return [];
+
+    const champTeams = teams.filter(t => t.championshipId === selectedChampionshipId);
+    const champPlayerIds = new Set<string>();
+    champTeams.forEach(t => {
+      t.playerIds?.forEach(pid => champPlayerIds.add(pid));
+    });
+
+    const seasonStats = stats.filter(s => s.seasonId === selectedChampionshipId);
 
     return players
+      .filter(player => champPlayerIds.has(player.id))
       .map(player => {
         const s = seasonStats.find(st => st.playerId === player.id);
         const matches = s?.matches || 0;
@@ -147,9 +154,9 @@ const App: React.FC = () => {
         const kdValue = deaths === 0 ? kills : kills / deaths;
 
         return {
-          id: s?.id || `empty_${selectedChampionshipId || 'none'}_${player.id}`,
+          id: s?.id || `empty_${selectedChampionshipId}_${player.id}`,
           playerId: player.id,
-          seasonId: selectedChampionshipId || '',
+          seasonId: selectedChampionshipId,
           matches,
           kills,
           deaths,
@@ -169,7 +176,7 @@ const App: React.FC = () => {
         if (b.matches !== a.matches) return b.matches - a.matches;
         return a.nick.localeCompare(b.nick);
       });
-  }, [stats, selectedChampionshipId, players]);
+  }, [stats, selectedChampionshipId, players, teams]);
 
   // Handlers para Jogadores
   const handleAddPlayer = async (nick: string, steamUrl?: string, avatarUrl?: string) => {
@@ -189,7 +196,8 @@ const App: React.FC = () => {
     setStats(prev => prev.filter(s => s.playerId !== id));
     setTeams(prev => prev.map(t => ({
       ...t,
-      playerIds: t.playerIds.filter(pid => pid !== id)
+      playerIds: t.playerIds.filter(pid => pid !== id),
+      iglPlayerId: t.iglPlayerId === id ? undefined : t.iglPlayerId
     })));
     await db.deletePlayer(id);
   };
@@ -270,7 +278,11 @@ const App: React.FC = () => {
         return has ? t : { ...t, playerIds: [...(t.playerIds || []), playerId] };
       }
       if ((t.playerIds || []).includes(playerId)) {
-        return { ...t, playerIds: (t.playerIds || []).filter(pid => pid !== playerId) };
+        return {
+          ...t,
+          playerIds: (t.playerIds || []).filter(pid => pid !== playerId),
+          iglPlayerId: t.iglPlayerId === playerId ? undefined : t.iglPlayerId
+        };
       }
       return t;
     });
@@ -317,7 +329,11 @@ const App: React.FC = () => {
     if (!team) return;
 
     const player = players.find(p => p.id === playerId);
-    const updatedTeam = { ...team, playerIds: team.playerIds.filter(pid => pid !== playerId) };
+    const updatedTeam = {
+      ...team,
+      playerIds: team.playerIds.filter(pid => pid !== playerId),
+      iglPlayerId: team.iglPlayerId === playerId ? undefined : team.iglPlayerId
+    };
     setTeams(prev => prev.map(t => t.id === teamId ? updatedTeam : t));
     await db.saveTeam(updatedTeam);
 
@@ -385,10 +401,18 @@ const App: React.FC = () => {
         return hasPid ? t : { ...t, playerIds: [...(t.playerIds || []), playerId] };
       }
       if (toTeamId && t.id !== toTeamId && (t.playerIds || []).includes(playerId)) {
-        return { ...t, playerIds: (t.playerIds || []).filter(pid => pid !== playerId) };
+        return {
+          ...t,
+          playerIds: (t.playerIds || []).filter(pid => pid !== playerId),
+          iglPlayerId: t.iglPlayerId === playerId ? undefined : t.iglPlayerId
+        };
       }
       if (!toTeamId && fromTeamId && t.id === fromTeamId) {
-        return { ...t, playerIds: (t.playerIds || []).filter(pid => pid !== playerId) };
+        return {
+          ...t,
+          playerIds: (t.playerIds || []).filter(pid => pid !== playerId),
+          iglPlayerId: t.iglPlayerId === playerId ? undefined : t.iglPlayerId
+        };
       }
       return t;
     });
@@ -925,7 +949,7 @@ const App: React.FC = () => {
             ) : (
               <div className="text-center py-32 bg-slate-900/30 border border-slate-800 rounded-3xl border-dashed">
                 <p className="text-slate-500 text-lg italic">
-                  Sem dados estatísticos para este campeonato.
+                  Nenhum jogador vinculado a times neste campeonato.
                 </p>
               </div>
             )}
