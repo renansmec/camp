@@ -251,14 +251,15 @@ export function saveTeamMeta(
 ) {
   try {
     const map = getStoredTeamMetaMap();
-    const existing = (teamId && map[teamId]) || (tag && map[tag.trim().toUpperCase()]) || {};
+    const normTag = tag ? tag.trim().toUpperCase() : '';
+    const existing = (normTag && map[normTag]) || (teamId && map[teamId]) || {};
     const entry = {
       coach: coach !== undefined ? coach : existing.coach,
       customTrophies: customTrophies !== undefined ? customTrophies : existing.customTrophies,
       iglPlayerId: iglPlayerId !== undefined ? iglPlayerId : existing.iglPlayerId,
     };
     if (teamId) map[teamId] = entry;
-    if (tag) map[tag.trim().toUpperCase()] = entry;
+    if (normTag) map[normTag] = entry;
     localStorage.setItem(STORAGE_KEYS.TEAM_EXTRA_META, JSON.stringify(map));
   } catch (e) {}
 }
@@ -646,7 +647,11 @@ export const db = {
         const res = await supabaseFetch('teams', 'GET', null, '?select=*');
         if (res && Array.isArray(res) && res.length > 0) {
           allTeams = res.map((t: any) => {
-            const meta = metaMap[t.id] || metaMap[(t.tag || '').trim().toUpperCase()];
+            const normTag = (t.tag || '').trim().toUpperCase();
+            const meta = (normTag && metaMap[normTag]) || metaMap[t.id];
+            const remoteIgl = t.iglPlayerId !== undefined && t.iglPlayerId !== null
+              ? t.iglPlayerId
+              : (t.iglplayerid !== undefined && t.iglplayerid !== null ? t.iglplayerid : undefined);
             return {
               id: t.id,
               championshipId: t.championshipId || t.championshipid || t.seasonId || t.seasonid || undefined,
@@ -658,9 +663,9 @@ export const db = {
               playerIds: Array.isArray(t.playerIds || t.playerids) 
                 ? (t.playerIds || t.playerids) 
                 : (typeof (t.playerIds || t.playerids) === 'string' ? JSON.parse(t.playerIds || t.playerids) : []),
-              coach: t.coach !== undefined ? t.coach : meta?.coach,
-              iglPlayerId: t.iglPlayerId !== undefined ? t.iglPlayerId : meta?.iglPlayerId,
-              customTrophies: t.customTrophies || meta?.customTrophies || []
+              coach: t.coach !== undefined && t.coach !== null ? t.coach : meta?.coach,
+              iglPlayerId: remoteIgl !== undefined ? remoteIgl : meta?.iglPlayerId,
+              customTrophies: (Array.isArray(t.customTrophies) && t.customTrophies.length > 0) ? t.customTrophies : (meta?.customTrophies || [])
             };
           });
           localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(allTeams));
@@ -676,12 +681,13 @@ export const db = {
         try {
           const parsed = JSON.parse(local);
           allTeams = parsed.map((t: ChampionshipTeam) => {
-            const meta = metaMap[t.id] || metaMap[(t.tag || '').trim().toUpperCase()];
+            const normTag = (t.tag || '').trim().toUpperCase();
+            const meta = (normTag && metaMap[normTag]) || metaMap[t.id];
             return {
               ...t,
               coach: t.coach !== undefined ? t.coach : meta?.coach,
               iglPlayerId: t.iglPlayerId !== undefined ? t.iglPlayerId : meta?.iglPlayerId,
-              customTrophies: t.customTrophies || meta?.customTrophies || []
+              customTrophies: (t.customTrophies && t.customTrophies.length > 0) ? t.customTrophies : (meta?.customTrophies || [])
             };
           });
         } catch (e) {}
@@ -694,20 +700,38 @@ export const db = {
     return allTeams;
   },
 
-  async saveTeam(team: ChampionshipTeam): Promise<void> {
-    saveTeamMeta(team.id, team.tag, team.coach, team.customTrophies, team.iglPlayerId);
-    const list = await this.getTeams();
-    const idx = list.findIndex(t => t.id === team.id);
-    if (idx > -1) {
-      list[idx] = team;
-    } else {
-      list.push(team);
+  async saveTeams(teamsToSave: ChampionshipTeam[]): Promise<void> {
+    if (!teamsToSave || teamsToSave.length === 0) return;
+    ensureInitialized();
+
+    teamsToSave.forEach(team => {
+      saveTeamMeta(team.id, team.tag, team.coach, team.customTrophies, team.iglPlayerId);
+    });
+
+    let list: ChampionshipTeam[] = [];
+    try {
+      const local = localStorage.getItem(STORAGE_KEYS.TEAMS);
+      list = local ? JSON.parse(local) : [];
+    } catch (e) {
+      list = [];
     }
+    if (list.length === 0) {
+      list = await this.getTeams();
+    }
+
+    teamsToSave.forEach(team => {
+      const idx = list.findIndex(t => t.id === team.id);
+      if (idx > -1) {
+        list[idx] = team;
+      } else {
+        list.push(team);
+      }
+    });
     localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(list));
 
     if (this.isCloudEnabled()) {
       try {
-        const sanitized = {
+        const sanitized = teamsToSave.map(team => ({
           id: team.id,
           championshipId: team.championshipId || null,
           name: team.name,
@@ -716,10 +740,14 @@ export const db = {
           logoUrl: team.logoUrl || null,
           isGlobal: team.isGlobal === true || !team.championshipId,
           playerIds: Array.isArray(team.playerIds) ? team.playerIds : []
-        };
-        await supabaseFetch('teams', 'POST', [sanitized]);
+        }));
+        await supabaseFetch('teams', 'POST', sanitized);
       } catch (e) {}
     }
+  },
+
+  async saveTeam(team: ChampionshipTeam): Promise<void> {
+    await this.saveTeams([team]);
   },
 
   async deleteTeam(id: string): Promise<void> {
@@ -1168,7 +1196,11 @@ export const db = {
 
       const metaMap = getStoredTeamMetaMap();
       const remoteTeams: ChampionshipTeam[] = Array.isArray(remoteTeamsRes) ? remoteTeamsRes.map((t: any) => {
-        const meta = metaMap[t.id] || metaMap[(t.tag || '').trim().toUpperCase()];
+        const normTag = (t.tag || '').trim().toUpperCase();
+        const meta = (normTag && metaMap[normTag]) || metaMap[t.id];
+        const remoteIgl = t.iglPlayerId !== undefined && t.iglPlayerId !== null
+          ? t.iglPlayerId
+          : (t.iglplayerid !== undefined && t.iglplayerid !== null ? t.iglplayerid : undefined);
         return {
           id: t.id,
           championshipId: t.championshipId || t.championshipid || undefined,
@@ -1180,9 +1212,9 @@ export const db = {
           playerIds: Array.isArray(t.playerIds || t.playerids)
             ? (t.playerIds || t.playerids)
             : (typeof (t.playerIds || t.playerids) === 'string' ? JSON.parse(t.playerIds || t.playerids) : []),
-          coach: t.coach !== undefined ? t.coach : meta?.coach,
-          iglPlayerId: t.iglPlayerId !== undefined ? t.iglPlayerId : meta?.iglPlayerId,
-          customTrophies: t.customTrophies || meta?.customTrophies || []
+          coach: t.coach !== undefined && t.coach !== null ? t.coach : meta?.coach,
+          iglPlayerId: remoteIgl !== undefined ? remoteIgl : meta?.iglPlayerId,
+          customTrophies: (Array.isArray(t.customTrophies) && t.customTrophies.length > 0) ? t.customTrophies : (meta?.customTrophies || [])
         };
       }) : [];
 

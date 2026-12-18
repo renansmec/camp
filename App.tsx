@@ -192,13 +192,22 @@ const App: React.FC = () => {
   };
   
   const handleDeletePlayer = async (id: string) => {
+    const affectedTeams = teams
+      .filter(t => (t.playerIds || []).includes(id) || t.iglPlayerId === id)
+      .map(t => ({
+        ...t,
+        playerIds: (t.playerIds || []).filter(pid => pid !== id),
+        iglPlayerId: t.iglPlayerId === id ? '' : t.iglPlayerId
+      }));
     setPlayers(prev => prev.filter(p => p.id !== id));
     setStats(prev => prev.filter(s => s.playerId !== id));
-    setTeams(prev => prev.map(t => ({
-      ...t,
-      playerIds: t.playerIds.filter(pid => pid !== id),
-      iglPlayerId: t.iglPlayerId === id ? undefined : t.iglPlayerId
-    })));
+    setTeams(prev => prev.map(t => {
+      const updated = affectedTeams.find(at => at.id === t.id);
+      return updated || t;
+    }));
+    if (affectedTeams.length > 0) {
+      await db.saveTeams(affectedTeams);
+    }
     await db.deletePlayer(id);
   };
 
@@ -244,14 +253,35 @@ const App: React.FC = () => {
   };
 
   const handleEditTeam = async (id: string, updatedData: Partial<ChampionshipTeam>) => {
-    setTeams(prev => prev.map(t => {
+    const targetTeam = teams.find(t => t.id === id);
+    if (!targetTeam) return;
+
+    const normTag = (targetTeam.tag || targetTeam.name).trim().toUpperCase();
+    const sharedMetaUpdates: Partial<ChampionshipTeam> = {};
+    if ('iglPlayerId' in updatedData) sharedMetaUpdates.iglPlayerId = updatedData.iglPlayerId;
+    if ('coach' in updatedData) sharedMetaUpdates.coach = updatedData.coach;
+    if ('customTrophies' in updatedData) sharedMetaUpdates.customTrophies = updatedData.customTrophies;
+    const hasSharedMetaUpdate = Object.keys(sharedMetaUpdates).length > 0;
+
+    const modifiedTeams: ChampionshipTeam[] = [];
+    const nextTeams = teams.map(t => {
       if (t.id === id) {
         const updated = { ...t, ...updatedData };
-        db.saveTeam(updated);
+        modifiedTeams.push(updated);
+        return updated;
+      }
+      if (hasSharedMetaUpdate && (t.tag || t.name).trim().toUpperCase() === normTag) {
+        const updated = { ...t, ...sharedMetaUpdates };
+        modifiedTeams.push(updated);
         return updated;
       }
       return t;
-    }));
+    });
+
+    setTeams(nextTeams);
+    if (modifiedTeams.length > 0) {
+      await db.saveTeams(modifiedTeams);
+    }
   };
 
   const handleDeleteTeam = async (id: string) => {
@@ -281,7 +311,7 @@ const App: React.FC = () => {
         return {
           ...t,
           playerIds: (t.playerIds || []).filter(pid => pid !== playerId),
-          iglPlayerId: t.iglPlayerId === playerId ? undefined : t.iglPlayerId
+          iglPlayerId: t.iglPlayerId === playerId ? '' : t.iglPlayerId
         };
       }
       return t;
@@ -289,16 +319,11 @@ const App: React.FC = () => {
 
     setTeams(updatedTeams);
 
-    // Salva o time de destino atualizado
-    const updatedTarget = updatedTeams.find(t => t.id === teamId);
-    if (updatedTarget) await db.saveTeam(updatedTarget);
-
-    // Salva no banco todos os times anteriores dos quais o jogador foi removido
-    for (const prev of previousTeams) {
-      const updatedPrev = updatedTeams.find(t => t.id === prev.id);
-      if (updatedPrev) {
-        await db.saveTeam(updatedPrev);
-      }
+    const teamsToPersist = updatedTeams.filter(
+      t => t.id === teamId || previousTeams.some(prev => prev.id === t.id)
+    );
+    if (teamsToPersist.length > 0) {
+      await db.saveTeams(teamsToPersist);
     }
 
     // Registra evento de transferência / contratação
@@ -332,7 +357,7 @@ const App: React.FC = () => {
     const updatedTeam = {
       ...team,
       playerIds: team.playerIds.filter(pid => pid !== playerId),
-      iglPlayerId: team.iglPlayerId === playerId ? undefined : team.iglPlayerId
+      iglPlayerId: team.iglPlayerId === playerId ? '' : team.iglPlayerId
     };
     setTeams(prev => prev.map(t => t.id === teamId ? updatedTeam : t));
     await db.saveTeam(updatedTeam);
@@ -404,27 +429,25 @@ const App: React.FC = () => {
         return {
           ...t,
           playerIds: (t.playerIds || []).filter(pid => pid !== playerId),
-          iglPlayerId: t.iglPlayerId === playerId ? undefined : t.iglPlayerId
+          iglPlayerId: t.iglPlayerId === playerId ? '' : t.iglPlayerId
         };
       }
       if (!toTeamId && fromTeamId && t.id === fromTeamId) {
         return {
           ...t,
           playerIds: (t.playerIds || []).filter(pid => pid !== playerId),
-          iglPlayerId: t.iglPlayerId === playerId ? undefined : t.iglPlayerId
+          iglPlayerId: t.iglPlayerId === playerId ? '' : t.iglPlayerId
         };
       }
       return t;
     });
 
     setTeams(updatedTeams);
-    if (toTeamId) {
-      const uTo = updatedTeams.find(t => t.id === toTeamId);
-      if (uTo) await db.saveTeam(uTo);
-    }
-    for (const prev of otherPrevTeams) {
-      const uPrev = updatedTeams.find(t => t.id === prev.id);
-      if (uPrev) await db.saveTeam(uPrev);
+    const teamsToPersist = updatedTeams.filter(
+      t => (toTeamId && t.id === toTeamId) || otherPrevTeams.some(prev => prev.id === t.id)
+    );
+    if (teamsToPersist.length > 0) {
+      await db.saveTeams(teamsToPersist);
     }
 
     setTransfers(prev => [transferEvent, ...prev]);

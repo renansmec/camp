@@ -80,6 +80,7 @@ export interface HLTVTeamRanking {
   totalSeriesLost: number;
   finishedChampionshipsCount: number;
   winRate: number;
+  iglPlayerId?: string;
 }
 
 /**
@@ -98,6 +99,7 @@ export function calculateHLTVTeamRankings(
     tag: string;
     color: string;
     logoUrl?: string;
+    iglPlayerId?: string;
     editions: TeamChampionshipEdition[];
     allPlayerIds: string[];
     totalTrophies: number;
@@ -152,6 +154,7 @@ export function calculateHLTVTeamRankings(
     const group = groups[normKey];
     if (!group.logoUrl && team.logoUrl) group.logoUrl = team.logoUrl;
     if (!group.color && team.color) group.color = team.color;
+    if (team.iglPlayerId !== undefined) group.iglPlayerId = team.iglPlayerId;
 
     team.playerIds?.forEach(pid => {
       if (!group.allPlayerIds.includes(pid)) {
@@ -307,7 +310,8 @@ export function calculateHLTVTeamRankings(
       totalSeriesWon: g.totalSeriesWon,
       totalSeriesLost: g.totalSeriesLost,
       finishedChampionshipsCount: g.finishedChampionshipsCount,
-      winRate
+      winRate,
+      iglPlayerId: g.editions[0]?.teamInstance.iglPlayerId !== undefined ? g.editions[0].teamInstance.iglPlayerId : g.iglPlayerId
     };
   });
 

@@ -44,68 +44,100 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
   const [activeTab, setActiveTab] = useState<'info' | 'roster' | 'transfers' | 'matches' | 'achievements' | 'stats'>('matches');
   const [transferFilter, setTransferFilter] = useState<'all' | 'arrivals' | 'departures'>('all');
 
-  // Encontra todas as instâncias do time em todos os campeonatos
+  // Encontra todas as instâncias do time em todos os campeonatos (mais recente primeiro)
   const matchingTeams = useMemo(() => {
     const normKey = teamKey.trim().toUpperCase();
-    return teams.filter(t => (t.tag || t.name).trim().toUpperCase() === normKey || t.id === teamKey);
-  }, [teams, teamKey]);
+    const matched = teams.filter(t => (t.tag || t.name).trim().toUpperCase() === normKey || t.id === teamKey);
+    return [...matched].sort((a, b) => {
+      const champA = a.championshipId ? championships.find(c => c.id === a.championshipId) : undefined;
+      const champB = b.championshipId ? championships.find(c => c.id === b.championshipId) : undefined;
+      const dateA = champA?.startDate || (champA ? '1970-01-01' : '0000-00-00');
+      const dateB = champB?.startDate || (champB ? '1970-01-01' : '0000-00-00');
+      if (dateB !== dateA) return dateB.localeCompare(dateA);
+      return (b.playerIds?.length || 0) - (a.playerIds?.length || 0);
+    });
+  }, [teams, championships, teamKey]);
 
   const primaryTeam = matchingTeams[0] || teams[0];
 
-  // Metadados persistentes de Coach e Troféus Avulsos
-  const metaMap = useMemo(() => getStoredTeamMetaMap(), []);
-  const initialMeta = useMemo(() => {
-    if (!primaryTeam) return {};
-    return metaMap[primaryTeam.id] || metaMap[(primaryTeam.tag || '').trim().toUpperCase()] || {};
-  }, [metaMap, primaryTeam]);
+  // Resolve metadados (Coach, IGL e Troféus) combinando todas as instâncias do time e localStorage
+  const resolvedMeta = useMemo(() => {
+    const metaMap = getStoredTeamMetaMap();
+    const normTag = (primaryTeam?.tag || teamKey || '').trim().toUpperCase();
+    const tagMeta = (normTag && metaMap[normTag]) || {};
 
-  const [currentCoach, setCurrentCoach] = useState<string>(() => {
-    return primaryTeam?.coach || initialMeta.coach || '';
-  });
+    let coach: string | undefined = matchingTeams.find(t => t.coach !== undefined)?.coach;
+    if (coach === undefined) coach = tagMeta.coach;
+    if (coach === undefined) {
+      for (const mt of matchingTeams) {
+        if (metaMap[mt.id]?.coach !== undefined) {
+          coach = metaMap[mt.id].coach;
+          break;
+        }
+      }
+    }
+
+    let iglPlayerId: string | undefined = matchingTeams.find(t => t.iglPlayerId !== undefined)?.iglPlayerId;
+    if (iglPlayerId === undefined) iglPlayerId = tagMeta.iglPlayerId;
+    if (iglPlayerId === undefined) {
+      for (const mt of matchingTeams) {
+        if (metaMap[mt.id]?.iglPlayerId !== undefined) {
+          iglPlayerId = metaMap[mt.id].iglPlayerId;
+          break;
+        }
+      }
+    }
+
+    let customTrophiesList: CustomTrophy[] | undefined = matchingTeams.find(t => t.customTrophies && t.customTrophies.length > 0)?.customTrophies;
+    if (!customTrophiesList || customTrophiesList.length === 0) {
+      if (tagMeta.customTrophies && tagMeta.customTrophies.length > 0) {
+        customTrophiesList = tagMeta.customTrophies;
+      } else {
+        for (const mt of matchingTeams) {
+          if (metaMap[mt.id]?.customTrophies && metaMap[mt.id].customTrophies!.length > 0) {
+            customTrophiesList = metaMap[mt.id].customTrophies;
+            break;
+          }
+        }
+      }
+    }
+
+    return {
+      coach: coach || '',
+      iglPlayerId,
+      customTrophies: customTrophiesList || []
+    };
+  }, [matchingTeams, primaryTeam, teamKey]);
+
+  const [currentCoach, setCurrentCoach] = useState<string>(() => resolvedMeta.coach);
   const [isEditingCoach, setIsEditingCoach] = useState(false);
   const [coachInput, setCoachInput] = useState('');
   const [coachSuccessFeedback, setCoachSuccessFeedback] = useState(false);
 
-  const [currentIglPlayerId, setCurrentIglPlayerId] = useState<string | undefined>(() => {
-    return primaryTeam?.iglPlayerId !== undefined ? primaryTeam.iglPlayerId : initialMeta.iglPlayerId;
-  });
+  const [currentIglPlayerId, setCurrentIglPlayerId] = useState<string | undefined>(() => resolvedMeta.iglPlayerId);
   const [isEditingIgl, setIsEditingIgl] = useState(false);
   const [iglInput, setIglInput] = useState('');
   const [iglSuccessFeedback, setIglSuccessFeedback] = useState(false);
 
-  const [customTrophies, setCustomTrophies] = useState<CustomTrophy[]>(() => {
-    return primaryTeam?.customTrophies || initialMeta.customTrophies || [];
-  });
+  const [customTrophies, setCustomTrophies] = useState<CustomTrophy[]>(() => resolvedMeta.customTrophies);
   const [isAddingCustomTrophy, setIsAddingCustomTrophy] = useState(false);
   const [newTrophyTitle, setNewTrophyTitle] = useState('');
   const [newTrophyIcon, setNewTrophyIcon] = useState('🏆');
   const [newTrophyEvent, setNewTrophyEvent] = useState('');
   const [newTrophyDate, setNewTrophyDate] = useState('');
 
-  // Sincroniza se primaryTeam atualizar
+  // Reset edit state when switching teams
   useEffect(() => {
-    if (primaryTeam) {
-      const meta = getStoredTeamMetaMap();
-      const itemMeta = meta[primaryTeam.id] || meta[(primaryTeam.tag || '').trim().toUpperCase()] || {};
-      if (primaryTeam.coach !== undefined) {
-        setCurrentCoach(primaryTeam.coach);
-      } else if (itemMeta.coach) {
-        setCurrentCoach(itemMeta.coach);
-      }
+    setIsEditingCoach(false);
+    setIsEditingIgl(false);
+  }, [teamKey]);
 
-      if (primaryTeam.iglPlayerId !== undefined) {
-        setCurrentIglPlayerId(primaryTeam.iglPlayerId);
-      } else if (itemMeta.iglPlayerId !== undefined) {
-        setCurrentIglPlayerId(itemMeta.iglPlayerId);
-      }
-
-      if (primaryTeam.customTrophies && primaryTeam.customTrophies.length > 0) {
-        setCustomTrophies(primaryTeam.customTrophies);
-      } else if (itemMeta.customTrophies) {
-        setCustomTrophies(itemMeta.customTrophies);
-      }
-    }
-  }, [primaryTeam]);
+  // Sincroniza se primaryTeam ou matchingTeams atualizar
+  useEffect(() => {
+    setCurrentCoach(resolvedMeta.coach);
+    setCurrentIglPlayerId(resolvedMeta.iglPlayerId);
+    setCustomTrophies(resolvedMeta.customTrophies);
+  }, [resolvedMeta]);
 
   const handleStartEditCoach = () => {
     if (!effectiveIsAdmin) return;
@@ -125,12 +157,12 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
     setTimeout(() => setCoachSuccessFeedback(false), 3000);
 
     if (primaryTeam) {
+      matchingTeams.forEach(mt => {
+        saveTeamMeta(mt.id, mt.tag, val, customTrophies, currentIglPlayerId);
+      });
       if (onUpdateTeam) {
-        matchingTeams.forEach(mt => {
-          onUpdateTeam(mt.id, { coach: val });
-        });
+        onUpdateTeam(primaryTeam.id, { coach: val });
       }
-      saveTeamMeta(primaryTeam.id, primaryTeam.tag, val, customTrophies, currentIglPlayerId);
     }
   };
 
@@ -152,12 +184,12 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
     setTimeout(() => setIglSuccessFeedback(false), 3000);
 
     if (primaryTeam) {
+      matchingTeams.forEach(mt => {
+        saveTeamMeta(mt.id, mt.tag, currentCoach, customTrophies, val);
+      });
       if (onUpdateTeam) {
-        matchingTeams.forEach(mt => {
-          onUpdateTeam(mt.id, { iglPlayerId: val });
-        });
+        onUpdateTeam(primaryTeam.id, { iglPlayerId: val });
       }
-      saveTeamMeta(primaryTeam.id, primaryTeam.tag, currentCoach, customTrophies, val);
     }
   };
 
@@ -181,12 +213,12 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
     setCustomTrophies(updated);
 
     if (primaryTeam) {
+      matchingTeams.forEach(mt => {
+        saveTeamMeta(mt.id, mt.tag, currentCoach, updated, currentIglPlayerId);
+      });
       if (onUpdateTeam) {
-        matchingTeams.forEach(mt => {
-          onUpdateTeam(mt.id, { customTrophies: updated });
-        });
+        onUpdateTeam(primaryTeam.id, { customTrophies: updated });
       }
-      saveTeamMeta(primaryTeam.id, primaryTeam.tag, currentCoach, updated);
     }
 
     setNewTrophyTitle('');
@@ -202,12 +234,12 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
     setCustomTrophies(updated);
 
     if (primaryTeam) {
+      matchingTeams.forEach(mt => {
+        saveTeamMeta(mt.id, mt.tag, currentCoach, updated, currentIglPlayerId);
+      });
       if (onUpdateTeam) {
-        matchingTeams.forEach(mt => {
-          onUpdateTeam(mt.id, { customTrophies: updated });
-        });
+        onUpdateTeam(primaryTeam.id, { customTrophies: updated });
       }
-      saveTeamMeta(primaryTeam.id, primaryTeam.tag, currentCoach, updated);
     }
   };
 
@@ -1866,11 +1898,18 @@ export const TeamProfile: React.FC<TeamProfileProps> = ({
                   Lineup Ativa ({currentRoster.length})
                 </h3>
               </div>
-              {currentCoach && (
-                <span className="text-xs font-mono text-slate-300 bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700/60">
-                  Coach: <strong className="text-amber-400 font-bold">{currentCoach}</strong>
-                </span>
-              )}
+              <div className="flex items-center gap-2 flex-wrap">
+                {activeIglPlayer && (
+                  <span className="text-xs font-mono text-slate-300 bg-blue-950/50 px-2.5 py-1 rounded-lg border border-blue-500/30">
+                    👑 IGL: <strong className="text-blue-300 font-bold">{activeIglPlayer.nick}</strong>
+                  </span>
+                )}
+                {currentCoach && (
+                  <span className="text-xs font-mono text-slate-300 bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700/60">
+                    Coach: <strong className="text-amber-400 font-bold">{currentCoach}</strong>
+                  </span>
+                )}
+              </div>
             </div>
 
             {currentRoster.length === 0 ? (

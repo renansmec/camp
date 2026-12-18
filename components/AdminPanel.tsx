@@ -352,13 +352,20 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     // Copia os jogadores do time global que ainda não estão em outros times deste campeonato
     const availableRoster = (globalTeam.playerIds || []).filter(pid => !assignedPlayerIdsInCurrentChamp.has(pid));
 
+    const importedIgl = globalTeam.iglPlayerId && availableRoster.includes(globalTeam.iglPlayerId)
+      ? globalTeam.iglPlayerId
+      : globalTeam.iglPlayerId === '' ? '' : undefined;
+
     onAddTeam({
       name: globalTeam.name,
       tag: globalTeam.tag,
       color: globalTeam.color || '#3b82f6',
       logoUrl: globalTeam.logoUrl,
       championshipId: selectedChampionshipId,
-      playerIds: availableRoster
+      playerIds: availableRoster,
+      coach: globalTeam.coach,
+      iglPlayerId: importedIgl,
+      customTrophies: globalTeam.customTrophies
     });
   };
 
@@ -1876,7 +1883,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         ) : (
                           <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
                             {roster.map((p, pIdx) => {
-                              const effectiveIglId = team.iglPlayerId !== undefined ? team.iglPlayerId : (roster[0]?.id || '');
+                              const effectiveIglId = team.iglPlayerId === ''
+                                ? ''
+                                : (team.iglPlayerId && roster.some(rp => rp.id === team.iglPlayerId)
+                                    ? team.iglPlayerId
+                                    : (roster[0]?.id || ''));
                               const isIgl = Boolean(effectiveIglId && effectiveIglId === p.id);
 
                               return (

@@ -195,6 +195,12 @@ export const TeamsList: React.FC<TeamsListProps> = ({
               }
             }
 
+            const activeIglId = team.iglPlayerId === ''
+              ? ''
+              : (team.iglPlayerId && displayRoster.some(p => p.id === team.iglPlayerId)
+                  ? team.iglPlayerId
+                  : (displayRoster[0]?.id || ''));
+
             return (
               <div 
                 key={team.key}
@@ -258,27 +264,31 @@ export const TeamsList: React.FC<TeamsListProps> = ({
                         <div className="flex items-center gap-1.5 text-xs text-slate-400 mt-1 truncate">
                           {displayRoster.length > 0 ? (
                             <div className="flex items-center gap-2 flex-wrap">
-                              {displayRoster.map((player, pIdx) => (
-                                <div
-                                  key={player.id}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onSelectPlayer(player.id);
-                                  }}
-                                  className="flex items-center gap-1 hover:text-purple-300 hover:underline transition-colors cursor-pointer group/pl"
-                                  title={`Ver perfil de ${player.nick}`}
-                                >
-                                  <img
-                                    src={getPlayerAvatar(player.avatarUrl)}
-                                    alt={player.nick}
-                                    className="w-4 h-4 rounded-full object-cover border border-slate-700 group-hover/pl:border-purple-400 flex-shrink-0"
-                                  />
-                                  <span className="font-mono text-xs text-slate-300">{player.nick}</span>
-                                  {pIdx < displayRoster.length - 1 && (
-                                    <span className="text-slate-600 select-none ml-1">•</span>
-                                  )}
-                                </div>
-                              ))}
+                              {displayRoster.map((player, pIdx) => {
+                                const isIgl = Boolean(activeIglId && player.id === activeIglId);
+                                return (
+                                  <div
+                                    key={player.id}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onSelectPlayer(player.id);
+                                    }}
+                                    className="flex items-center gap-1 hover:text-purple-300 hover:underline transition-colors cursor-pointer group/pl"
+                                    title={isIgl ? `IGL / Capitão • Ver perfil de ${player.nick}` : `Ver perfil de ${player.nick}`}
+                                  >
+                                    <img
+                                      src={getPlayerAvatar(player.avatarUrl)}
+                                      alt={player.nick}
+                                      className="w-4 h-4 rounded-full object-cover border border-slate-700 group-hover/pl:border-purple-400 flex-shrink-0"
+                                    />
+                                    <span className="font-mono text-xs text-slate-300">{player.nick}</span>
+                                    {isIgl && <span className="text-[10px]" title="IGL / Capitão">👑</span>}
+                                    {pIdx < displayRoster.length - 1 && (
+                                      <span className="text-slate-600 select-none ml-1">•</span>
+                                    )}
+                                  </div>
+                                );
+                              })}
                             </div>
                           ) : (
                             <span className="text-slate-600 italic">Sem jogadores cadastrados</span>
@@ -325,30 +335,38 @@ export const TeamsList: React.FC<TeamsListProps> = ({
                           </div>
                         ) : (
                           <div className="grid grid-cols-5 gap-1.5 sm:gap-2.5 p-1 bg-slate-900/80 rounded-xl border border-slate-800 overflow-x-auto min-w-[500px] sm:min-w-0">
-                            {displayRoster.slice(0, 5).map((player) => (
-                              <div
-                                key={player.id}
-                                onClick={() => onSelectPlayer(player.id)}
-                                className="group cursor-pointer bg-slate-950 border border-slate-800 hover:border-purple-500/80 rounded-lg overflow-hidden transition-all duration-200 flex flex-col hover:shadow-lg hover:shadow-purple-500/10"
-                              >
-                                {/* FOTO DO JOGADOR COM IMAGEM PADRÃO / PERSONALIZADA */}
-                                <div className="relative aspect-[4/5] bg-gradient-to-b from-slate-800 via-slate-850 to-slate-900 flex items-center justify-center overflow-hidden border-b border-slate-800">
-                                  <img 
-                                    src={getPlayerAvatar(player.avatarUrl)} 
-                                    alt={player.nick} 
-                                    className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
-                                  />
-                                </div>
+                            {displayRoster.slice(0, 5).map((player) => {
+                              const isIgl = Boolean(activeIglId && player.id === activeIglId);
+                              return (
+                                <div
+                                  key={player.id}
+                                  onClick={() => onSelectPlayer(player.id)}
+                                  className="group cursor-pointer bg-slate-950 border border-slate-800 hover:border-purple-500/80 rounded-lg overflow-hidden transition-all duration-200 flex flex-col hover:shadow-lg hover:shadow-purple-500/10"
+                                >
+                                  {/* FOTO DO JOGADOR COM IMAGEM PADRÃO / PERSONALIZADA */}
+                                  <div className="relative aspect-[4/5] bg-gradient-to-b from-slate-800 via-slate-850 to-slate-900 flex items-center justify-center overflow-hidden border-b border-slate-800">
+                                    {isIgl && (
+                                      <div className="absolute top-1.5 left-1.5 z-10 w-5 h-5 rounded-full bg-blue-600/90 text-white flex items-center justify-center text-[10px] shadow-md" title="IGL / Capitão">
+                                        👑
+                                      </div>
+                                    )}
+                                    <img 
+                                      src={getPlayerAvatar(player.avatarUrl)} 
+                                      alt={player.nick} 
+                                      className="w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                                    />
+                                  </div>
 
-                                {/* NICK DO JOGADOR COM BANDEIRA ABAIXO DA FOTO (COMO NO HLTV) */}
-                                <div className="py-1.5 px-1 bg-slate-900 text-center flex items-center justify-center gap-1 border-t border-slate-800/80 group-hover:bg-purple-950/40 transition-colors">
-                                  <span className="text-[11px]" title="Brasil">🇧🇷</span>
-                                  <h4 className="font-gaming font-bold text-xs sm:text-sm text-slate-200 group-hover:text-purple-300 transition-colors truncate">
-                                    {player.nick}
-                                  </h4>
+                                  {/* NICK DO JOGADOR COM BANDEIRA ABAIXO DA FOTO (COMO NO HLTV) */}
+                                  <div className="py-1.5 px-1 bg-slate-900 text-center flex items-center justify-center gap-1 border-t border-slate-800/80 group-hover:bg-purple-950/40 transition-colors">
+                                    <span className="text-[11px]" title="Brasil">🇧🇷</span>
+                                    <h4 className="font-gaming font-bold text-xs sm:text-sm text-slate-200 group-hover:text-purple-300 transition-colors truncate">
+                                      {player.nick}
+                                    </h4>
+                                  </div>
                                 </div>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                       </div>
