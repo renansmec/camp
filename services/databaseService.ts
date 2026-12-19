@@ -232,14 +232,103 @@ export const SEED_TRANSFERS: PlayerTransfer[] = [
   }
 ];
 
+const TEAM_META_CLOUD_ROW_ID = '__x5_team_meta_v1__';
+
+export type TeamMetaEntry = { coach?: string; iglPlayerId?: string; customTrophies?: CustomTrophy[] };
+export type TeamMetaMap = Record<string, TeamMetaEntry>;
+
+let cloudMetaWriteQueue: Promise<any> = Promise.resolve();
+
+function resolveTeamMeta(metaMap: TeamMetaMap, teamId?: string, tag?: string): TeamMetaEntry | undefined {
+  const normTag = tag ? tag.trim().toUpperCase() : '';
+  const tagMeta = normTag ? metaMap[normTag] : undefined;
+  const idMeta = teamId ? metaMap[teamId] : undefined;
+  if (!tagMeta && !idMeta) return undefined;
+  return {
+    coach: tagMeta?.coach !== undefined ? tagMeta.coach : idMeta?.coach,
+    iglPlayerId: tagMeta?.iglPlayerId !== undefined ? tagMeta.iglPlayerId : idMeta?.iglPlayerId,
+    customTrophies:
+      tagMeta?.customTrophies && tagMeta.customTrophies.length > 0
+        ? tagMeta.customTrophies
+        : idMeta?.customTrophies !== undefined
+        ? idMeta.customTrophies
+        : tagMeta?.customTrophies,
+  };
+}
+
 // Funções auxiliares para persistência de Coach, IGL e Troféus Avulsos dos Times
-export function getStoredTeamMetaMap(): Record<string, { coach?: string; iglPlayerId?: string; customTrophies?: CustomTrophy[] }> {
+export function getStoredTeamMetaMap(): TeamMetaMap {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.TEAM_EXTRA_META);
     return raw ? JSON.parse(raw) : {};
   } catch (e) {
     return {};
   }
+}
+
+export function mergeTeamMetaMaps(base: TeamMetaMap, override: TeamMetaMap): TeamMetaMap {
+  const result: TeamMetaMap = { ...base };
+  for (const key of Object.keys(override || {})) {
+    const prev = result[key] || {};
+    const next = override[key] || {};
+    result[key] = {
+      coach: next.coach !== undefined ? next.coach : prev.coach,
+      iglPlayerId: next.iglPlayerId !== undefined ? next.iglPlayerId : prev.iglPlayerId,
+      customTrophies: next.customTrophies !== undefined ? next.customTrophies : prev.customTrophies,
+    };
+  }
+  return result;
+}
+
+async function fetchCloudTeamMetaMap(): Promise<TeamMetaMap> {
+  try {
+    const res = await supabaseFetch('seasons', 'GET', null, `?id=eq.${TEAM_META_CLOUD_ROW_ID}&select=name`);
+    if (Array.isArray(res) && res.length > 0 && typeof res[0]?.name === 'string') {
+      const parsed = JSON.parse(res[0].name);
+      if (parsed && typeof parsed === 'object') {
+        return parsed as TeamMetaMap;
+      }
+    }
+  } catch (e) {}
+  return {};
+}
+
+async function pushCloudTeamMetaMap(metaMap: TeamMetaMap): Promise<boolean> {
+  const run = async () => {
+    try {
+      const res = await supabaseFetch('seasons', 'POST', [{
+        id: TEAM_META_CLOUD_ROW_ID,
+        name: JSON.stringify(metaMap)
+      }]);
+      return res !== null;
+    } catch (e) {
+      return false;
+    }
+  };
+  const next = cloudMetaWriteQueue.then(run, run);
+  cloudMetaWriteQueue = next.catch(() => false);
+  return next;
+}
+
+async function syncLocalTeamMetaToCloud(): Promise<boolean> {
+  const run = async () => {
+    try {
+      const remoteMeta = await fetchCloudTeamMetaMap();
+      const localMeta = getStoredTeamMetaMap();
+      const mergedMeta = mergeTeamMetaMaps(remoteMeta, localMeta);
+      localStorage.setItem(STORAGE_KEYS.TEAM_EXTRA_META, JSON.stringify(mergedMeta));
+      const res = await supabaseFetch('seasons', 'POST', [{
+        id: TEAM_META_CLOUD_ROW_ID,
+        name: JSON.stringify(mergedMeta)
+      }]);
+      return res !== null;
+    } catch (e) {
+      return false;
+    }
+  };
+  const next = cloudMetaWriteQueue.then(run, run);
+  cloudMetaWriteQueue = next.catch(() => false);
+  return next;
 }
 
 export function saveTeamMeta(
@@ -252,8 +341,8 @@ export function saveTeamMeta(
   try {
     const map = getStoredTeamMetaMap();
     const normTag = tag ? tag.trim().toUpperCase() : '';
-    const existing = (normTag && map[normTag]) || (teamId && map[teamId]) || {};
-    const entry = {
+    const existing = resolveTeamMeta(map, teamId, tag) || {};
+    const entry: TeamMetaEntry = {
       coach: coach !== undefined ? coach : existing.coach,
       customTrophies: customTrophies !== undefined ? customTrophies : existing.customTrophies,
       iglPlayerId: iglPlayerId !== undefined ? iglPlayerId : existing.iglPlayerId,
@@ -640,15 +729,21 @@ export const db = {
   async getTeams(championshipId?: string): Promise<ChampionshipTeam[]> {
     ensureInitialized();
     let allTeams: ChampionshipTeam[] = [];
-    const metaMap = getStoredTeamMetaMap();
+    let metaMap = getStoredTeamMetaMap();
 
     if (this.isCloudEnabled()) {
       try {
-        const res = await supabaseFetch('teams', 'GET', null, '?select=*');
+        const [res, remoteMeta] = await Promise.all([
+          supabaseFetch('teams', 'GET', null, '?select=*'),
+          fetchCloudTeamMetaMap()
+        ]);
+        if (Object.keys(remoteMeta).length > 0) {
+          metaMap = mergeTeamMetaMaps(metaMap, remoteMeta);
+          localStorage.setItem(STORAGE_KEYS.TEAM_EXTRA_META, JSON.stringify(metaMap));
+        }
         if (res && Array.isArray(res) && res.length > 0) {
           allTeams = res.map((t: any) => {
-            const normTag = (t.tag || '').trim().toUpperCase();
-            const meta = (normTag && metaMap[normTag]) || metaMap[t.id];
+            const meta = resolveTeamMeta(metaMap, t.id, t.tag);
             const remoteIgl = t.iglPlayerId !== undefined && t.iglPlayerId !== null
               ? t.iglPlayerId
               : (t.iglplayerid !== undefined && t.iglplayerid !== null ? t.iglplayerid : undefined);
@@ -681,8 +776,7 @@ export const db = {
         try {
           const parsed = JSON.parse(local);
           allTeams = parsed.map((t: ChampionshipTeam) => {
-            const normTag = (t.tag || '').trim().toUpperCase();
-            const meta = (normTag && metaMap[normTag]) || metaMap[t.id];
+            const meta = resolveTeamMeta(metaMap, t.id, t.tag);
             return {
               ...t,
               coach: t.coach !== undefined ? t.coach : meta?.coach,
@@ -741,7 +835,11 @@ export const db = {
           isGlobal: team.isGlobal === true || !team.championshipId,
           playerIds: Array.isArray(team.playerIds) ? team.playerIds : []
         }));
-        await supabaseFetch('teams', 'POST', sanitized);
+
+        await Promise.all([
+          supabaseFetch('teams', 'POST', sanitized),
+          syncLocalTeamMetaToCloud()
+        ]);
       } catch (e) {}
     }
   },
@@ -1165,14 +1263,16 @@ export const db = {
         remoteTeamsRes,
         remoteMatchesRes,
         remoteStatsRes,
-        remoteLegacyRes
+        remoteLegacyRes,
+        remoteMetaMap
       ] = await Promise.all([
         supabaseFetch('players', 'GET', null, '?select=*').catch(() => []),
         supabaseFetch('championships', 'GET', null, '?select=*').catch(() => []),
         supabaseFetch('teams', 'GET', null, '?select=*').catch(() => []),
         supabaseFetch('championship_matches', 'GET', null, '?select=*').catch(() => []),
         supabaseFetch('stats', 'GET', null, '?select=*').catch(() => []),
-        supabaseFetch('matches', 'GET', null, '?select=*').catch(() => [])
+        supabaseFetch('matches', 'GET', null, '?select=*').catch(() => []),
+        fetchCloudTeamMetaMap().catch(() => ({} as TeamMetaMap))
       ]);
 
       const remotePlayers: Player[] = Array.isArray(remotePlayersRes) ? remotePlayersRes.map((p: any) => ({
@@ -1194,10 +1294,10 @@ export const db = {
         bannerUrl: c.bannerUrl || c.bannerurl
       })) : [];
 
-      const metaMap = getStoredTeamMetaMap();
+      const metaMap = mergeTeamMetaMaps(remoteMetaMap, getStoredTeamMetaMap());
+      localStorage.setItem(STORAGE_KEYS.TEAM_EXTRA_META, JSON.stringify(metaMap));
       const remoteTeams: ChampionshipTeam[] = Array.isArray(remoteTeamsRes) ? remoteTeamsRes.map((t: any) => {
-        const normTag = (t.tag || '').trim().toUpperCase();
-        const meta = (normTag && metaMap[normTag]) || metaMap[t.id];
+        const meta = resolveTeamMeta(metaMap, t.id, t.tag);
         const remoteIgl = t.iglPlayerId !== undefined && t.iglPlayerId !== null
           ? t.iglPlayerId
           : (t.iglplayerid !== undefined && t.iglplayerid !== null ? t.iglplayerid : undefined);
@@ -1276,7 +1376,18 @@ export const db = {
         remoteArr.forEach(item => map.set(item.id, item));
         localArr.forEach(item => {
           const existing = map.get(item.id);
-          map.set(item.id, existing ? { ...existing, ...item } : item);
+          if (!existing) {
+            map.set(item.id, item);
+            return;
+          }
+          const merged: Record<string, any> = { ...existing };
+          for (const key of Object.keys(item)) {
+            const val = (item as any)[key];
+            if (val !== undefined) {
+              merged[key] = val;
+            }
+          }
+          map.set(item.id, merged as T);
         });
         return Array.from(map.values());
       };
@@ -1292,7 +1403,7 @@ export const db = {
       const finalChamps = mergeById(remoteChamps, localChamps);
       const finalTeams = mergeById(remoteTeams, localTeams);
       finalTeams.forEach(t => {
-        if (t.coach || t.customTrophies || t.iglPlayerId !== undefined) {
+        if (t.coach !== undefined || (t.customTrophies && t.customTrophies.length > 0) || t.iglPlayerId !== undefined) {
           saveTeamMeta(t.id, t.tag, t.coach, t.customTrophies, t.iglPlayerId);
         }
       });
@@ -1350,9 +1461,15 @@ export const db = {
           isGlobal: t.isGlobal === true || !t.championshipId,
           playerIds: Array.isArray(t.playerIds) ? t.playerIds : []
         }));
-        const res = await supabaseFetch('teams', 'POST', teamPayload);
-        if (res !== null) syncedCount.teams = finalTeams.length;
+        const [res, metaSynced] = await Promise.all([
+          supabaseFetch('teams', 'POST', teamPayload),
+          pushCloudTeamMetaMap(getStoredTeamMetaMap())
+        ]);
+        if (res !== null && metaSynced) syncedCount.teams = finalTeams.length;
+        else if (res !== null) syncedCount.teams = finalTeams.length;
         else errors.push('teams');
+      } else {
+        await pushCloudTeamMetaMap(getStoredTeamMetaMap());
       }
 
       if (finalMatches.length > 0) {
@@ -1453,6 +1570,7 @@ export const db = {
     localStorage.setItem(STORAGE_KEYS.CHAMPIONSHIP_MATCHES, '[]');
     localStorage.setItem(STORAGE_KEYS.STATS, '[]');
     localStorage.setItem(STORAGE_KEYS.LEGACY_MATCHES, '[]');
+    localStorage.removeItem(STORAGE_KEYS.TEAM_EXTRA_META);
 
     if (this.isCloudEnabled()) {
       try {
