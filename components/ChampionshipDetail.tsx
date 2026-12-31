@@ -37,6 +37,32 @@ export const ChampionshipDetail: React.FC<ChampionshipDetailProps> = ({
     return teams.filter(t => t.championshipId === championship.id);
   }, [teams, championship.id]);
 
+  // Resolve logo do time (usa a própria ou herda do cadastro global/outra instância com a mesma tag)
+  const resolveTeamLogo = (team?: ChampionshipTeam): string | undefined => {
+    if (!team) return undefined;
+    if (team.logoUrl) return team.logoUrl;
+    const normTag = (team.tag || '').trim().toUpperCase();
+    if (!normTag) return undefined;
+    return teams.find(t => (t.tag || '').trim().toUpperCase() === normTag && Boolean(t.logoUrl))?.logoUrl;
+  };
+
+  const renderTeamBadge = (team: ChampionshipTeam | undefined, sizeClass: string, textClass: string, roundedClass = 'rounded-lg') => {
+    const logo = resolveTeamLogo(team);
+    const label = (team?.tag || team?.name?.slice(0, 3) || '?').toUpperCase();
+    return (
+      <div
+        className={`${sizeClass} ${roundedClass} flex items-center justify-center font-gaming font-bold text-white flex-shrink-0 overflow-hidden border border-white/10 shadow-sm`}
+        style={{ backgroundColor: logo ? '#0f172a' : (team?.color || '#3b82f6') }}
+      >
+        {logo ? (
+          <img src={logo} alt={team?.name || label} className="w-full h-full object-cover" />
+        ) : (
+          <span className={textClass}>{label.slice(0, 3)}</span>
+        )}
+      </div>
+    );
+  };
+
   // Partidas deste campeonato
   const champMatches = useMemo(() => {
     return matches.filter(m => m.championshipId === championship.id);
@@ -150,6 +176,7 @@ export const ChampionshipDetail: React.FC<ChampionshipDetailProps> = ({
     const mapStats: Record<string, {
       player: Player;
       teamName: string;
+      team?: ChampionshipTeam;
       kills: number;
       deaths: number;
       assists: number;
@@ -167,12 +194,14 @@ export const ChampionshipDetail: React.FC<ChampionshipDetailProps> = ({
           const registeredPlayer = players.find(rp => rp.id === p.playerId || rp.nick.toLowerCase() === p.nick.toLowerCase());
           const playerId = registeredPlayer ? registeredPlayer.id : p.playerId;
           const playerObj = registeredPlayer || { id: playerId, nick: p.nick };
-          const teamName = p.team === 'team1' ? (t1?.name || 'Time 1') : (t2?.name || 'Time 2');
+          const playerTeam = p.team === 'team1' ? t1 : t2;
+          const teamName = playerTeam?.name || (p.team === 'team1' ? 'Time 1' : 'Time 2');
 
           if (!mapStats[playerId]) {
             mapStats[playerId] = {
               player: playerObj,
               teamName,
+              team: playerTeam,
               kills: 0,
               deaths: 0,
               assists: 0,
@@ -275,9 +304,15 @@ export const ChampionshipDetail: React.FC<ChampionshipDetailProps> = ({
 
           {winnerTeam && (
             <div className="bg-gradient-to-br from-amber-500/10 to-amber-500/5 border border-amber-500/30 p-5 rounded-2xl flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-2xl shadow-inner">
-                🏆
-              </div>
+              {resolveTeamLogo(winnerTeam) ? (
+                <div className="w-12 h-12 rounded-xl bg-slate-950 border border-amber-500/40 overflow-hidden shadow-inner flex-shrink-0">
+                  <img src={resolveTeamLogo(winnerTeam)} alt={winnerTeam.name} className="w-full h-full object-cover" />
+                </div>
+              ) : (
+                <div className="w-12 h-12 rounded-xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-2xl shadow-inner flex-shrink-0">
+                  🏆
+                </div>
+              )}
               <div>
                 <span className="text-[10px] text-amber-400 font-bold uppercase tracking-widest block">Grande Campeão</span>
                 <span className="text-xl font-gaming font-bold text-white block">{winnerTeam.name}</span>
@@ -433,13 +468,16 @@ export const ChampionshipDetail: React.FC<ChampionshipDetailProps> = ({
                       </div>
 
                       {/* Center: Head to Head Score */}
-                      <div className="flex items-center justify-center gap-4 md:gap-8 flex-1">
-                        <div className={`flex-1 text-right font-bold truncate text-base md:text-xl ${t1Won ? 'text-emerald-400' : 'text-slate-300'}`}>
-                          {t1Name}
-                          {team1?.tag && <span className="text-xs text-slate-500 ml-1">[{team1.tag}]</span>}
+                      <div className="flex items-center justify-center gap-3 md:gap-5 flex-1">
+                        <div className={`flex-1 flex items-center justify-end gap-2.5 min-w-0 font-bold text-base md:text-xl ${t1Won ? 'text-emerald-400' : 'text-slate-300'}`}>
+                          <span className="truncate">
+                            {t1Name}
+                            {team1?.tag && <span className="text-xs text-slate-500 ml-1">[{team1.tag}]</span>}
+                          </span>
+                          {renderTeamBadge(team1, 'w-8 h-8 md:w-9 md:h-9', 'text-[10px]')}
                         </div>
 
-                        <div className="flex items-center gap-3 bg-slate-950 px-4 py-2 rounded-xl border border-slate-800 shadow-inner">
+                        <div className="flex items-center gap-3 bg-slate-950 px-4 py-2 rounded-xl border border-slate-800 shadow-inner flex-shrink-0">
                           <span className={`text-2xl md:text-3xl font-gaming font-bold ${t1Won ? 'text-emerald-400' : isFinished ? 'text-rose-400' : 'text-slate-300'}`}>
                             {match.team1Score}
                           </span>
@@ -449,9 +487,12 @@ export const ChampionshipDetail: React.FC<ChampionshipDetailProps> = ({
                           </span>
                         </div>
 
-                        <div className={`flex-1 text-left font-bold truncate text-base md:text-xl ${t2Won ? 'text-emerald-400' : 'text-slate-300'}`}>
-                          {team2?.tag && <span className="text-xs text-slate-500 mr-1">[{team2.tag}]</span>}
-                          {t2Name}
+                        <div className={`flex-1 flex items-center justify-start gap-2.5 min-w-0 font-bold text-base md:text-xl ${t2Won ? 'text-emerald-400' : 'text-slate-300'}`}>
+                          {renderTeamBadge(team2, 'w-8 h-8 md:w-9 md:h-9', 'text-[10px]')}
+                          <span className="truncate">
+                            {team2?.tag && <span className="text-xs text-slate-500 mr-1">[{team2.tag}]</span>}
+                            {t2Name}
+                          </span>
                         </div>
                       </div>
 
@@ -583,10 +624,12 @@ export const ChampionshipDetail: React.FC<ChampionshipDetailProps> = ({
                             </span>
                           </td>
                           <td className="p-4 font-bold text-white flex items-center gap-3">
-                            <span
-                              className="w-3 h-3 rounded-full flex-shrink-0"
-                              style={{ backgroundColor: st.team.color || '#3b82f6' }}
-                            ></span>
+                            <div
+                              onClick={() => onSelectTeam?.(st.team.tag || st.team.name)}
+                              className={onSelectTeam ? 'cursor-pointer hover:scale-105 transition-transform flex-shrink-0' : 'flex-shrink-0'}
+                            >
+                              {renderTeamBadge(st.team, 'w-8 h-8', 'text-[10px]')}
+                            </div>
                             <span
                               onClick={() => onSelectTeam?.(st.team.tag || st.team.name)}
                               className={onSelectTeam ? 'cursor-pointer hover:text-purple-400 transition-colors' : ''}
@@ -654,12 +697,9 @@ export const ChampionshipDetail: React.FC<ChampionshipDetailProps> = ({
                           <div className={`flex items-center justify-between p-2 rounded-xl ${
                             t1Won ? 'bg-emerald-950/40 border border-emerald-500/30' : 'bg-slate-900'
                           }`}>
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="w-3 h-3 rounded-full"
-                                style={{ backgroundColor: t1?.color || '#3b82f6' }}
-                              ></span>
-                              <span className={`text-xs font-bold ${t1Won ? 'text-emerald-300' : 'text-slate-200'}`}>
+                            <div className="flex items-center gap-2 min-w-0">
+                              {renderTeamBadge(t1, 'w-6 h-6', 'text-[9px]', 'rounded-md')}
+                              <span className={`text-xs font-bold truncate ${t1Won ? 'text-emerald-300' : 'text-slate-200'}`}>
                                 {t1?.name || 'Time 1'}
                               </span>
                             </div>
@@ -669,12 +709,9 @@ export const ChampionshipDetail: React.FC<ChampionshipDetailProps> = ({
                           <div className={`flex items-center justify-between p-2 rounded-xl ${
                             t2Won ? 'bg-emerald-950/40 border border-emerald-500/30' : 'bg-slate-900'
                           }`}>
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="w-3 h-3 rounded-full"
-                                style={{ backgroundColor: t2?.color || '#3b82f6' }}
-                              ></span>
-                              <span className={`text-xs font-bold ${t2Won ? 'text-emerald-300' : 'text-slate-200'}`}>
+                            <div className="flex items-center gap-2 min-w-0">
+                              {renderTeamBadge(t2, 'w-6 h-6', 'text-[9px]', 'rounded-md')}
+                              <span className={`text-xs font-bold truncate ${t2Won ? 'text-emerald-300' : 'text-slate-200'}`}>
                                 {t2?.name || 'Time 2'}
                               </span>
                             </div>
@@ -754,13 +791,12 @@ export const ChampionshipDetail: React.FC<ChampionshipDetailProps> = ({
                     <div className="flex items-center gap-3">
                       <div
                         onClick={() => onSelectTeam?.(team.tag || team.name)}
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center font-gaming font-bold text-white shadow-inner ${
+                        className={`flex-shrink-0 ${
                           onSelectTeam ? 'cursor-pointer hover:scale-105 transition-transform' : ''
                         }`}
-                        style={{ backgroundColor: team.color || '#3b82f6' }}
                         title={onSelectTeam ? `Ver perfil do time ${team.name}` : undefined}
                       >
-                        {team.tag || team.name.slice(0, 3)}
+                        {renderTeamBadge(team, 'w-10 h-10', 'text-xs', 'rounded-xl')}
                       </div>
                       <div>
                         <h4 
@@ -896,7 +932,12 @@ export const ChampionshipDetail: React.FC<ChampionshipDetailProps> = ({
                           </span>
                         )}
                       </td>
-                      <td className="p-4 text-xs text-slate-400 font-medium">{item.teamName}</td>
+                      <td className="p-4 text-xs text-slate-400 font-medium">
+                        <div className="flex items-center gap-2">
+                          {renderTeamBadge(item.team, 'w-5 h-5', 'text-[8px]', 'rounded-md')}
+                          <span className="truncate">{item.teamName}</span>
+                        </div>
+                      </td>
                       <td className="p-4 text-center font-mono text-slate-300">{item.matchesCount}</td>
                       <td className="p-4 text-center font-mono text-emerald-400 font-bold">{item.kills}</td>
                       <td className="p-4 text-center font-mono text-rose-400">{item.deaths}</td>

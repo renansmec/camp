@@ -35,6 +35,37 @@ export const MatchDetailPage: React.FC<MatchDetailPageProps> = ({
   const t1Color = team1?.color || '#3b82f6';
   const t2Color = team2?.color || '#10b981';
 
+  const resolveTeamLogo = (team?: ChampionshipTeam): string | undefined => {
+    if (!team) return undefined;
+    if (team.logoUrl) return team.logoUrl;
+    const normTag = (team.tag || '').trim().toUpperCase();
+    if (!normTag) return undefined;
+    return teams.find(t => (t.tag || '').trim().toUpperCase() === normTag && Boolean(t.logoUrl))?.logoUrl;
+  };
+
+  const t1Logo = resolveTeamLogo(team1);
+  const t2Logo = resolveTeamLogo(team2);
+
+  const renderTeamBadge = (
+    logo: string | undefined,
+    label: string,
+    color: string,
+    sizeClass: string,
+    textClass: string,
+    roundedClass = 'rounded-lg'
+  ) => (
+    <div
+      className={`${sizeClass} ${roundedClass} flex items-center justify-center font-gaming font-bold text-white flex-shrink-0 overflow-hidden border border-white/10 shadow-sm`}
+      style={{ backgroundColor: logo ? '#0f172a' : color }}
+    >
+      {logo ? (
+        <img src={logo} alt={label} className="w-full h-full object-cover" />
+      ) : (
+        <span className={textClass}>{label}</span>
+      )}
+    </div>
+  );
+
   const isFinished = match.status === 'finished';
   const isLive = match.status === 'live';
   const t1WonSeries = isFinished && match.team1Score > match.team2Score;
@@ -243,12 +274,7 @@ export const MatchDetailPage: React.FC<MatchDetailPageProps> = ({
               </h2>
               <span className="text-xs font-mono text-slate-400 uppercase tracking-widest">TAG: [{t1Tag}]</span>
             </div>
-            <div
-              className="w-16 h-16 md:w-20 md:h-20 rounded-2xl flex items-center justify-center font-gaming text-3xl font-bold text-white shadow-xl flex-shrink-0"
-              style={{ backgroundColor: t1Color }}
-            >
-              {t1Tag}
-            </div>
+            {renderTeamBadge(t1Logo, t1Tag, t1Color, 'w-16 h-16 md:w-20 md:h-20 shadow-xl', 'text-2xl md:text-3xl', 'rounded-2xl')}
           </div>
 
           {/* Series Score Center */}
@@ -286,12 +312,7 @@ export const MatchDetailPage: React.FC<MatchDetailPageProps> = ({
               </h2>
               <span className="text-xs font-mono text-slate-400 uppercase tracking-widest">TAG: [{t2Tag}]</span>
             </div>
-            <div
-              className="w-16 h-16 md:w-20 md:h-20 rounded-2xl flex items-center justify-center font-gaming text-3xl font-bold text-white shadow-xl flex-shrink-0"
-              style={{ backgroundColor: t2Color }}
-            >
-              {t2Tag}
-            </div>
+            {renderTeamBadge(t2Logo, t2Tag, t2Color, 'w-16 h-16 md:w-20 md:h-20 shadow-xl', 'text-2xl md:text-3xl', 'rounded-2xl')}
           </div>
         </div>
 
@@ -427,10 +448,16 @@ export const MatchDetailPage: React.FC<MatchDetailPageProps> = ({
 
         {/* Kills Bar */}
         <div>
-          <div className="flex justify-between text-xs font-bold mb-1">
-            <span className="text-blue-400">{t1Name}: {currentViewStats.t1TotalKills} Kills</span>
-            <span className="text-slate-500 uppercase text-[10px]">Total de Abates</span>
-            <span className="text-emerald-400">{currentViewStats.t2TotalKills} Kills :{t2Name}</span>
+          <div className="flex justify-between items-center text-xs font-bold mb-1 gap-2">
+            <span className="text-blue-400 flex items-center gap-1.5 min-w-0">
+              {renderTeamBadge(t1Logo, t1Tag, t1Color, 'w-4 h-4', 'text-[7px]', 'rounded')}
+              <span className="truncate">{t1Name}: {currentViewStats.t1TotalKills} Kills</span>
+            </span>
+            <span className="text-slate-500 uppercase text-[10px] flex-shrink-0">Total de Abates</span>
+            <span className="text-emerald-400 flex items-center gap-1.5 min-w-0 justify-end">
+              <span className="truncate">{currentViewStats.t2TotalKills} Kills :{t2Name}</span>
+              {renderTeamBadge(t2Logo, t2Tag, t2Color, 'w-4 h-4', 'text-[7px]', 'rounded')}
+            </span>
           </div>
           <div className="w-full h-3 bg-slate-950 rounded-full overflow-hidden flex">
             <div
@@ -458,10 +485,16 @@ export const MatchDetailPage: React.FC<MatchDetailPageProps> = ({
 
         {/* Damage Bar */}
         <div>
-          <div className="flex justify-between text-xs font-bold mb-1">
-            <span className="text-blue-400">{t1Name}: {currentViewStats.t1TotalDamage.toLocaleString('pt-BR')} Dano</span>
-            <span className="text-slate-500 uppercase text-[10px]">Dano Total Causado</span>
-            <span className="text-emerald-400">{currentViewStats.t2TotalDamage.toLocaleString('pt-BR')} Dano :{t2Name}</span>
+          <div className="flex justify-between items-center text-xs font-bold mb-1 gap-2">
+            <span className="text-blue-400 flex items-center gap-1.5 min-w-0">
+              {renderTeamBadge(t1Logo, t1Tag, t1Color, 'w-4 h-4', 'text-[7px]', 'rounded')}
+              <span className="truncate">{t1Name}: {currentViewStats.t1TotalDamage.toLocaleString('pt-BR')} Dano</span>
+            </span>
+            <span className="text-slate-500 uppercase text-[10px] flex-shrink-0">Dano Total Causado</span>
+            <span className="text-emerald-400 flex items-center gap-1.5 min-w-0 justify-end">
+              <span className="truncate">{currentViewStats.t2TotalDamage.toLocaleString('pt-BR')} Dano :{t2Name}</span>
+              {renderTeamBadge(t2Logo, t2Tag, t2Color, 'w-4 h-4', 'text-[7px]', 'rounded')}
+            </span>
           </div>
           <div className="w-full h-3 bg-slate-950 rounded-full overflow-hidden flex">
             <div
@@ -492,10 +525,7 @@ export const MatchDetailPage: React.FC<MatchDetailPageProps> = ({
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl">
         <div className="p-5 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <span
-              className="w-3.5 h-3.5 rounded-full"
-              style={{ backgroundColor: t1Color }}
-            ></span>
+            {renderTeamBadge(t1Logo, t1Tag, t1Color, 'w-9 h-9', 'text-[10px]', 'rounded-xl')}
             <h3 className="text-lg font-gaming font-bold text-white tracking-wide">
               {t1Name} <span className="text-xs text-slate-500 font-mono">[{t1Tag}]</span>
             </h3>
@@ -592,10 +622,7 @@ export const MatchDetailPage: React.FC<MatchDetailPageProps> = ({
       <div className="bg-slate-900/90 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl">
         <div className="p-5 border-b border-slate-800 bg-slate-950/60 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <span
-              className="w-3.5 h-3.5 rounded-full"
-              style={{ backgroundColor: t2Color }}
-            ></span>
+            {renderTeamBadge(t2Logo, t2Tag, t2Color, 'w-9 h-9', 'text-[10px]', 'rounded-xl')}
             <h3 className="text-lg font-gaming font-bold text-white tracking-wide">
               {t2Name} <span className="text-xs text-slate-500 font-mono">[{t2Tag}]</span>
             </h3>

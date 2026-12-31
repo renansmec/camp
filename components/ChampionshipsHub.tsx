@@ -197,17 +197,28 @@ export const ChampionshipsHub: React.FC<ChampionshipsHubProps> = ({
                   </p>
 
                   {/* Winner banner if finished */}
-                  {champ.status === 'finished' && winnerTeam && (
-                    <div className="mb-5 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/20 p-3 rounded-xl flex items-center gap-3">
-                      <div className="w-8 h-8 rounded-lg bg-amber-500/20 flex items-center justify-center text-amber-400 flex-shrink-0 text-sm">
-                        🏆
+                  {champ.status === 'finished' && winnerTeam && (() => {
+                    const winnerLogo = winnerTeam.logoUrl || teams.find(
+                      t => (t.tag || '').trim().toUpperCase() === (winnerTeam.tag || '').trim().toUpperCase() && Boolean(t.logoUrl)
+                    )?.logoUrl;
+                    return (
+                      <div className="mb-5 bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/20 p-3 rounded-xl flex items-center gap-3">
+                        {winnerLogo ? (
+                          <div className="w-8 h-8 rounded-lg bg-slate-950 border border-amber-500/30 overflow-hidden flex-shrink-0">
+                            <img src={winnerLogo} alt={winnerTeam.name} className="w-full h-full object-cover" />
+                          </div>
+                        ) : (
+                          <div className="w-8 h-8 rounded-lg bg-amber-500/20 flex items-center justify-center text-amber-400 flex-shrink-0 text-sm">
+                            🏆
+                          </div>
+                        )}
+                        <div className="overflow-hidden">
+                          <span className="text-[9px] text-amber-400/80 font-bold uppercase tracking-wider block">Campeão</span>
+                          <span className="text-sm font-bold text-slate-100 truncate block">{winnerTeam.name}</span>
+                        </div>
                       </div>
-                      <div className="overflow-hidden">
-                        <span className="text-[9px] text-amber-400/80 font-bold uppercase tracking-wider block">Campeão</span>
-                        <span className="text-sm font-bold text-slate-100 truncate block">{winnerTeam.name}</span>
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {/* Live match indicator */}
                   {liveMatches.length > 0 && (

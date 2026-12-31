@@ -39,8 +39,8 @@ interface AdminPanelProps {
   onTransferPlayer?: (playerId: string, fromTeamId: string | null, toTeamId: string | null, reason?: string, date?: string) => void;
   onDeleteTransfer?: (transferId: string) => void;
   onAddMatch: (match: ChampionshipMatch) => void;
-  onAddMatches?: (matches: ChampionshipMatch[]) => void;
-  onClearMatches?: (championshipId: string, onlyUnfinished?: boolean) => void;
+  onAddMatches?: (matches: ChampionshipMatch[]) => void | Promise<void>;
+  onClearMatches?: (championshipId: string, onlyUnfinished?: boolean) => void | Promise<void>;
   onUpdateMatchMap: (matchId: string, mapGame: MatchMapGame) => void;
   onDeleteMatch: (id: string) => void;
   onUpdateStats: (entry: Omit<PlayerStats, 'id'>) => void;
@@ -134,6 +134,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [autoGenStagePrefix, setAutoGenStagePrefix] = useState<string>('Fase de Grupos');
   const [isGeneratingMatches, setIsGeneratingMatches] = useState<boolean>(false);
   const [autoGenSuccessMessage, setAutoGenSuccessMessage] = useState<string | null>(null);
+  const [autoGenShuffleSeed, setAutoGenShuffleSeed] = useState<number>(0);
   const [showManualMatchForm, setShowManualMatchForm] = useState<boolean>(false);
   const [matchStageFilter, setMatchStageFilter] = useState<string>('all');
   const [matchSearchQuery, setMatchSearchQuery] = useState<string>('');
@@ -382,11 +383,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   // ----------------------------------------------------
   // GERAÇÃO AUTOMÁTICA DE CONFRONTOS
   // ----------------------------------------------------
-  const computedAutoMatches = useMemo(() => {
-    if (currentChampTeams.length < 2) return [];
+  // Embaralhamento Fisher-Yates para sorteios aleatórios uniformes
+  const shuffleArray = <T,>(items: T[]): T[] => {
+    const arr = [...items];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  };
 
-    if (autoGenType === 'round_robin') {
-      const list = [...currentChampTeams];
+  // Constrói a lista de confrontos com ordem aleatória a cada chamada
+  const buildAutoMatches = (
+    teamsList: ChampionshipTeam[],
+    type: 'round_robin' | 'playoffs' | 'random_draw',
+    format: MatchFormat,
+    includeReturn: boolean,
+    stagePrefix: string,
+    randomizeOrder: boolean
+  ): { stage: string; team1: ChampionshipTeam; team2: ChampionshipTeam; format: MatchFormat }[] => {
+    if (teamsList.length < 2) return [];
+    const list = randomizeOrder ? shuffleArray(teamsList) : [...teamsList];
+
+    if (type === 'round_robin') {
       const isOdd = list.length % 2 !== 0;
       const dummyId = '__bye__';
       const rotation: ChampionshipTeam[] = isOdd
@@ -396,47 +415,62 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       const totalRounds = n - 1;
       const matchesPerRound = n / 2;
 
-      const generated: { stage: string; team1: ChampionshipTeam; team2: ChampionshipTeam; format: MatchFormat }[] = [];
+      const rounds: { team1: ChampionshipTeam; team2: ChampionshipTeam }[][] = [];
 
       for (let r = 0; r < totalRounds; r++) {
-        const roundNum = r + 1;
-        const stageName = `${autoGenStagePrefix.trim() || 'Fase de Grupos'} - Rodada ${roundNum}`;
+        const roundMatches: { team1: ChampionshipTeam; team2: ChampionshipTeam }[] = [];
         for (let i = 0; i < matchesPerRound; i++) {
           const home = rotation[i];
           const away = rotation[n - 1 - i];
           if (home.id !== dummyId && away.id !== dummyId) {
-            const isSwap = (r % 2 === 1 && i === 0);
-            generated.push({
-              stage: stageName,
-              team1: isSwap ? away : home,
-              team2: isSwap ? home : away,
-              format: autoGenFormat
+            const shouldSwap = randomizeOrder ? Math.random() < 0.5 : (r % 2 === 1 && i === 0);
+            roundMatches.push({
+              team1: shouldSwap ? away : home,
+              team2: shouldSwap ? home : away
             });
           }
         }
+        rounds.push(randomizeOrder ? shuffleArray(roundMatches) : roundMatches);
         // Giro de round-robin mantendo o primeiro elemento fixo
         const last = rotation.pop()!;
         rotation.splice(1, 0, last);
       }
 
-      if (autoGenIncludeReturn) {
-        const returnMatches = generated.map((m, idx) => {
-          const roundNum = totalRounds + Math.floor(idx / (matchesPerRound - (isOdd ? 1 : 0))) + 1;
-          return {
-            stage: `${autoGenStagePrefix.trim() || 'Fase de Grupos'} - Returno R${roundNum}`,
-            team1: m.team2,
-            team2: m.team1,
-            format: autoGenFormat
-          };
+      const orderedRounds = randomizeOrder ? shuffleArray(rounds) : rounds;
+      const generated: { stage: string; team1: ChampionshipTeam; team2: ChampionshipTeam; format: MatchFormat }[] = [];
+
+      orderedRounds.forEach((roundMatches, rIdx) => {
+        const stageName = `${stagePrefix.trim() || 'Fase de Grupos'} - Rodada ${rIdx + 1}`;
+        roundMatches.forEach(pair => {
+          generated.push({
+            stage: stageName,
+            team1: pair.team1,
+            team2: pair.team2,
+            format
+          });
         });
-        return [...generated, ...returnMatches];
+      });
+
+      if (includeReturn) {
+        const returnRounds = randomizeOrder ? shuffleArray(orderedRounds) : orderedRounds;
+        returnRounds.forEach((roundMatches, rIdx) => {
+          const stageName = `${stagePrefix.trim() || 'Fase de Grupos'} - Returno R${totalRounds + rIdx + 1}`;
+          const pairs = randomizeOrder ? shuffleArray(roundMatches) : roundMatches;
+          pairs.forEach(pair => {
+            generated.push({
+              stage: stageName,
+              team1: pair.team2,
+              team2: pair.team1,
+              format
+            });
+          });
+        });
       }
 
       return generated;
     }
 
-    if (autoGenType === 'playoffs') {
-      const list = [...currentChampTeams];
+    if (type === 'playoffs') {
       const generated: { stage: string; team1: ChampionshipTeam; team2: ChampionshipTeam; format: MatchFormat }[] = [];
 
       if (list.length === 2) {
@@ -444,45 +478,45 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           stage: 'Grande Final',
           team1: list[0],
           team2: list[1],
-          format: autoGenFormat
+          format
         });
       } else if (list.length === 3) {
         generated.push({
           stage: 'Playoffs - Semifinal',
           team1: list[1],
           team2: list[2],
-          format: autoGenFormat
+          format
         });
         generated.push({
           stage: 'Playoffs - Grande Final',
           team1: list[0],
           team2: list[1],
-          format: autoGenFormat
+          format
         });
       } else if (list.length <= 4) {
         generated.push({
           stage: 'Playoffs - Semifinal 1',
           team1: list[0],
           team2: list[list.length - 1],
-          format: autoGenFormat
+          format
         });
         generated.push({
           stage: 'Playoffs - Semifinal 2',
           team1: list[1],
           team2: list[2],
-          format: autoGenFormat
+          format
         });
         generated.push({
           stage: 'Playoffs - Disputa 3º Lugar',
           team1: list[list.length - 1],
           team2: list[2],
-          format: autoGenFormat
+          format
         });
         generated.push({
           stage: 'Playoffs - Grande Final',
           team1: list[0],
           team2: list[1],
-          format: autoGenFormat
+          format
         });
       } else {
         // 5 a 8+ times: Quartas de final
@@ -492,49 +526,60 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             stage: `Playoffs - Quartas ${i + 1}`,
             team1: list[i],
             team2: list[list.length - 1 - i],
-            format: autoGenFormat
+            format
           });
         }
         generated.push({
           stage: 'Playoffs - Semifinal 1',
           team1: list[0],
           team2: list[Math.min(3, list.length - 1)],
-          format: autoGenFormat
+          format
         });
         generated.push({
           stage: 'Playoffs - Semifinal 2',
           team1: list[1],
           team2: list[Math.min(2, list.length - 1)],
-          format: autoGenFormat
+          format
         });
         generated.push({
           stage: 'Playoffs - Grande Final',
           team1: list[0],
           team2: list[1],
-          format: autoGenFormat
+          format
         });
       }
       return generated;
     }
 
-    if (autoGenType === 'random_draw') {
-      const shuffled = [...currentChampTeams].sort(() => 0.5 - Math.random());
+    if (type === 'random_draw') {
       const generated: { stage: string; team1: ChampionshipTeam; team2: ChampionshipTeam; format: MatchFormat }[] = [];
-      for (let i = 0; i < shuffled.length - 1; i += 2) {
+      for (let i = 0; i < list.length - 1; i += 2) {
+        const swap = Math.random() < 0.5;
         generated.push({
-          stage: autoGenStagePrefix.trim() || 'Rodada Inicial',
-          team1: shuffled[i],
-          team2: shuffled[i + 1],
-          format: autoGenFormat
+          stage: stagePrefix.trim() || 'Rodada Inicial',
+          team1: swap ? list[i + 1] : list[i],
+          team2: swap ? list[i] : list[i + 1],
+          format
         });
       }
       return generated;
     }
 
     return [];
-  }, [currentChampTeams, autoGenType, autoGenFormat, autoGenIncludeReturn, autoGenStagePrefix, selectedChampionshipId]);
+  };
 
-  // Executar Geração Automática
+  const computedAutoMatches = useMemo(() => {
+    return buildAutoMatches(
+      currentChampTeams,
+      autoGenType,
+      autoGenFormat,
+      autoGenIncludeReturn,
+      autoGenStagePrefix,
+      true
+    );
+  }, [currentChampTeams, autoGenType, autoGenFormat, autoGenIncludeReturn, autoGenStagePrefix, selectedChampionshipId, autoGenShuffleSeed]);
+
+  // Executar Geração Automática (sempre sorteia novos confrontos aleatórios ao clicar)
   const handleExecuteAutoGeneration = async (overrideType?: 'round_robin' | 'playoffs' | 'random_draw', overrideFormat?: MatchFormat) => {
     if (!selectedChampionshipId) {
       alert('Selecione um campeonato primeiro.');
@@ -546,10 +591,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       return;
     }
 
+    const effectiveType = overrideType || autoGenType;
     const formatToUse = overrideFormat || autoGenFormat;
 
-    // Se houver override, recalcula para garantir atualização imediata
-    let matchesList = computedAutoMatches;
     if (overrideType && overrideType !== autoGenType) {
       setAutoGenType(overrideType);
     }
@@ -557,41 +601,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setAutoGenFormat(overrideFormat);
     }
 
-    if (overrideType || overrideFormat) {
-      const effectiveType = overrideType || autoGenType;
-      if (effectiveType === 'round_robin') {
-        const list = [...currentChampTeams];
-        const isOdd = list.length % 2 !== 0;
-        const dummyId = '__bye__';
-        const rotation: ChampionshipTeam[] = isOdd
-          ? [...list, { id: dummyId, name: 'Folga', tag: 'BYE', championshipId: selectedChampionshipId, playerIds: [] }]
-          : [...list];
-        const n = rotation.length;
-        const totalRounds = n - 1;
-        const matchesPerRound = n / 2;
-        const gen: { stage: string; team1: ChampionshipTeam; team2: ChampionshipTeam; format: MatchFormat }[] = [];
-        for (let r = 0; r < totalRounds; r++) {
-          const roundNum = r + 1;
-          const stageName = `${autoGenStagePrefix.trim() || 'Fase de Grupos'} - Rodada ${roundNum}`;
-          for (let i = 0; i < matchesPerRound; i++) {
-            const home = rotation[i];
-            const away = rotation[n - 1 - i];
-            if (home.id !== dummyId && away.id !== dummyId) {
-              const isSwap = (r % 2 === 1 && i === 0);
-              gen.push({
-                stage: stageName,
-                team1: isSwap ? away : home,
-                team2: isSwap ? home : away,
-                format: formatToUse
-              });
-            }
-          }
-          const last = rotation.pop()!;
-          rotation.splice(1, 0, last);
-        }
-        matchesList = gen;
-      }
-    }
+    // Sempre gera uma nova combinação aleatória de confrontos e rodadas ao clicar
+    const matchesList = buildAutoMatches(
+      currentChampTeams,
+      effectiveType,
+      formatToUse,
+      autoGenIncludeReturn,
+      autoGenStagePrefix,
+      true
+    );
 
     if (matchesList.length === 0) {
       alert('Nenhum confronto pôde ser calculado para os times cadastrados.');
@@ -602,7 +620,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     try {
       if (autoGenReplaceUnfinished && onClearMatches) {
-        onClearMatches(selectedChampionshipId, true);
+        await onClearMatches(selectedChampionshipId, true);
       }
 
       const now = Date.now();
@@ -628,7 +646,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         }
       }
 
-      setAutoGenSuccessMessage(`✓ Sucesso! ${newMatches.length} confrontos gerados automaticamente.`);
+      setAutoGenShuffleSeed(prev => prev + 1);
+      setAutoGenSuccessMessage(`✓ Sucesso! ${newMatches.length} novos confrontos sorteados e gerados aleatoriamente.`);
       setTimeout(() => setAutoGenSuccessMessage(null), 6000);
     } catch (err: any) {
       alert(err?.message || 'Erro ao gerar confrontos.');
